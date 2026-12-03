@@ -52,6 +52,7 @@ import {
 import {
     fetchSubtitlesForMedia,
     convertSrtToVttBlob,
+    createProxySubtitleUrl,
     SubtitleTrack,
 } from '@/lib/subtitleService';
 import ZetwareGlowingBadge from '@/components/streaming/ZetwareGlowingBadge';
@@ -99,10 +100,13 @@ export default function WatchPage({
     const [subtitles, setSubtitles] = useState<SubtitleTrack[]>([]);
     const [selectedSubtitleId, setSelectedSubtitleId] = useState<
         string | 'off'
-    >('id');
+    >('off');
     const [showSubtitleMenu, setShowSubtitleMenu] = useState<boolean>(false);
     const [isLoadingSubtitles, setIsLoadingSubtitles] =
         useState<boolean>(false);
+    const [subtitleSourceFilter, setSubtitleSourceFilter] =
+        useState<string>('all');
+    const [customSubUrlInput, setCustomSubUrlInput] = useState<string>('');
 
     // Streambert Engine State
     const [selectedSource, setSelectedSource] = useState<string>('vidsrc');
@@ -399,37 +403,55 @@ export default function WatchPage({
     }, [media, selectedSeason, selectedEpisode]);
 
     // Automatic fetch subtitles for Zetware Cloud / Local MP4 (Opsi B)
-    useEffect(() => {
-        let isMounted = true;
+    const loadSubtitles = async (forceRefresh: boolean = false) => {
         if (!media) return;
-
         setIsLoadingSubtitles(true);
-        fetchSubtitlesForMedia(
-            currentTmdbId,
-            media.type,
-            selectedSeason,
-            selectedEpisode,
-        ).then((subs) => {
-            if (!isMounted) return;
+        try {
+            const subs = await fetchSubtitlesForMedia(
+                currentTmdbId,
+                media.type,
+                selectedSeason,
+                selectedEpisode,
+                undefined,
+                { refresh: forceRefresh },
+            );
+            setSubtitles((prev) => {
+                const customTracks = prev.filter(
+                    (s) => s.source === 'Lokal' || s.source === 'URL',
+                );
+                const merged = [...customTracks, ...subs];
+                if (merged.length > 0) {
+                    setSelectedSubtitleId((curr) => {
+                        if (
+                            curr !== 'off' &&
+                            merged.some((track) => track.id === curr)
+                        ) {
+                            return curr;
+                        }
+                        const defaultTrack =
+                            merged.find((s) => s.isDefault) || merged[0];
+                        return defaultTrack.id;
+                    });
+                } else {
+                    setSelectedSubtitleId('off');
+                }
+                return merged;
+            });
+        } finally {
             setIsLoadingSubtitles(false);
-            setSubtitles(subs);
-            if (subs.length > 0) {
-                const defaultTrack = subs.find((s) => s.isDefault) || subs[0];
-                setSelectedSubtitleId(defaultTrack.id);
-            } else {
-                setSelectedSubtitleId('off');
-            }
-        });
+        }
+    };
 
-        return () => {
-            isMounted = false;
-        };
+    useEffect(() => {
+        if (!media) return;
+        loadSubtitles(false);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [media, currentTmdbId, selectedSeason, selectedEpisode]);
 
-    // Sync HTML5 video textTracks when selectedSubtitleId changes
+    // Sync HTML5 video textTracks when selectedSubtitleId, subtitles, or video source changes
     useEffect(() => {
         const video = videoRef.current;
-        if (!video || !video.textTracks) return;
+        if (!video || !video.textTracks || useStreambertEmbed) return;
 
         let isSyncing = false;
         const syncTracks = () => {
@@ -445,12 +467,11 @@ export default function WatchPage({
                     const t = tracks[i];
                     const sub = subtitles[i];
 
-                    // Strictly match by ID or exact unique label or corresponding index to prevent duplicate tracks showing simultaneously
                     const isSelected =
                         selectedSubtitleId !== 'off' &&
                         ((t.id && t.id === selectedSubtitleId) ||
                             (targetSub && t.label === targetSub.label) ||
-                            (sub && sub.id === selectedSubtitleId));
+                            (!targetSub && sub && sub.id === selectedSubtitleId));
 
                     const targetMode = isSelected ? 'showing' : 'disabled';
                     if (t.mode !== targetMode) {
@@ -463,12 +484,38 @@ export default function WatchPage({
         };
 
         syncTracks();
-        const timer = setTimeout(syncTracks, 300);
+        const timer1 = setTimeout(syncTracks, 150);
+        const timer2 = setTimeout(syncTracks, 500);
+
+        const trackList = video.textTracks;
+        trackList.addEventListener('addtrack', syncTracks);
+        video.addEventListener('loadedmetadata', syncTracks);
 
         return () => {
-            clearTimeout(timer);
+            clearTimeout(timer1);
+            clearTimeout(timer2);
+            trackList.removeEventListener('addtrack', syncTracks);
+            video.removeEventListener('loadedmetadata', syncTracks);
         };
-    }, [selectedSubtitleId, subtitles]);
+    }, [selectedSubtitleId, subtitles, zetwareDirectUrl, useStreambertEmbed]);
+
+    // Handle user adding external subtitle URL (.srt / .vtt / .zip)
+    const handleAddSubtitleUrl = (rawUrl: string) => {
+        const trimmed = rawUrl.trim();
+        if (!trimmed) return;
+        const customTrack: SubtitleTrack = {
+            id: `url-${Date.now()}`,
+            lang: 'id',
+            label: `URL Eksternal`,
+            fileName: trimmed,
+            url: createProxySubtitleUrl(trimmed),
+            source: 'URL',
+            isDefault: true,
+        };
+        setSubtitles((prev) => [customTrack, ...prev]);
+        setSelectedSubtitleId(customTrack.id);
+        setShowSubtitleMenu(false);
+    };
 
     // Handle user uploading local subtitle file (.srt / .vtt)
     const handleUploadLocalSubtitle = (
@@ -860,6 +907,10 @@ export default function WatchPage({
                                     selectedSubtitleId={selectedSubtitleId}
                                     onSelectSubtitle={setSelectedSubtitleId}
                                     isLoadingSubtitles={isLoadingSubtitles}
+                                    onRefreshSubtitles={() =>
+                                        loadSubtitles(true)
+                                    }
+                                    onAddSubtitleUrl={handleAddSubtitleUrl}
                                     onUploadSubtitle={handleUploadLocalSubtitle}
                                     onActivateZetware={() => {
                                         setUseStreambertEmbed(false);
@@ -1193,6 +1244,311 @@ export default function WatchPage({
                                         document.body,
                                     )}
                             </div>
+
+                            {/* Dedicated Subtitle Picker (Active when HTML5 Video / Zetware is playing) */}
+                            {!useStreambertEmbed && (
+                                <div className="relative">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setShowSubtitleMenu(
+                                                !showSubtitleMenu,
+                                            );
+                                            setShowSourceMenu(false);
+                                            setShowEpisodeMenu(false);
+                                        }}
+                                        className={`flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition active:scale-95 sm:py-2 ${
+                                            selectedSubtitleId !== 'off'
+                                                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                                                : 'border-white/10 bg-white/10 text-slate-200 hover:bg-white/20'
+                                        }`}
+                                        title="Pilih Subtitle"
+                                    >
+                                        <Subtitles className="h-3.5 w-3.5 text-emerald-400" />
+                                        <span className="hidden sm:inline">
+                                            {selectedSubtitleId === 'off'
+                                                ? 'Subtitle: Off'
+                                                : subtitles.find(
+                                                      (s) =>
+                                                          s.id ===
+                                                          selectedSubtitleId,
+                                                  )?.label || 'Subtitle'}
+                                        </span>
+                                    </button>
+
+                                    {showSubtitleMenu && (
+                                        <>
+                                            <div
+                                                className="fixed inset-0 z-40 bg-transparent"
+                                                onClick={() =>
+                                                    setShowSubtitleMenu(false)
+                                                }
+                                            />
+                                            <div className="absolute top-11 right-0 z-50 w-72 space-y-2.5 rounded-2xl border border-white/20 bg-slate-950 p-3 text-xs shadow-2xl backdrop-blur-2xl">
+                                                <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                                                    <span className="flex items-center gap-1.5 font-bold text-emerald-400">
+                                                        <Subtitles className="h-3.5 w-3.5" />
+                                                        Pilih Subtitle
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            loadSubtitles(true)
+                                                        }
+                                                        disabled={
+                                                            isLoadingSubtitles
+                                                        }
+                                                        className="cursor-pointer rounded-md bg-white/10 p-1 text-slate-300 hover:bg-white/20 disabled:opacity-50"
+                                                        title="Cari Ulang Subtitle"
+                                                    >
+                                                        <RefreshCw
+                                                            className={`h-3 w-3 ${isLoadingSubtitles ? 'animate-spin' : ''}`}
+                                                        />
+                                                    </button>
+                                                </div>
+
+                                                {(() => {
+                                                    const sources = Array.from(
+                                                        new Set(
+                                                            subtitles
+                                                                .map(
+                                                                    (s) =>
+                                                                        s.source ||
+                                                                        'OpenSubtitles',
+                                                                )
+                                                                .filter(
+                                                                    Boolean,
+                                                                ),
+                                                        ),
+                                                    );
+                                                    const filtered =
+                                                        subtitles.filter((s) =>
+                                                            subtitleSourceFilter ===
+                                                            'all'
+                                                                ? true
+                                                                : (s.source ||
+                                                                      'OpenSubtitles') ===
+                                                                  subtitleSourceFilter,
+                                                        );
+                                                    return (
+                                                        <>
+                                                            {sources.length >
+                                                                1 && (
+                                                                <div className="no-scrollbar flex items-center gap-1 overflow-x-auto">
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            setSubtitleSourceFilter(
+                                                                                'all',
+                                                                            )
+                                                                        }
+                                                                        className={`shrink-0 cursor-pointer rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                                                                            subtitleSourceFilter ===
+                                                                            'all'
+                                                                                ? 'bg-emerald-500 text-slate-950'
+                                                                                : 'bg-white/10 text-slate-400 hover:text-white'
+                                                                        }`}
+                                                                    >
+                                                                        Semua
+                                                                    </button>
+                                                                    {sources.map(
+                                                                        (
+                                                                            src,
+                                                                        ) => (
+                                                                            <button
+                                                                                key={
+                                                                                    src
+                                                                                }
+                                                                                type="button"
+                                                                                onClick={() =>
+                                                                                    setSubtitleSourceFilter(
+                                                                                        src,
+                                                                                    )
+                                                                                }
+                                                                                className={`shrink-0 cursor-pointer rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                                                                                    subtitleSourceFilter ===
+                                                                                    src
+                                                                                        ? 'bg-emerald-500 text-slate-950'
+                                                                                        : 'bg-white/10 text-slate-400 hover:text-white'
+                                                                                }`}
+                                                                            >
+                                                                                {
+                                                                                    src
+                                                                                }
+                                                                            </button>
+                                                                        ),
+                                                                    )}
+                                                                </div>
+                                                            )}
+
+                                                            <div className="no-scrollbar max-h-48 space-y-1 overflow-y-auto">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setSelectedSubtitleId(
+                                                                            'off',
+                                                                        );
+                                                                        setShowSubtitleMenu(
+                                                                            false,
+                                                                        );
+                                                                    }}
+                                                                    className={`flex w-full cursor-pointer items-center justify-between rounded-xl px-2.5 py-1.5 text-left font-semibold ${
+                                                                        selectedSubtitleId ===
+                                                                        'off'
+                                                                            ? 'bg-emerald-500 font-black text-slate-950'
+                                                                            : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                                                                    }`}
+                                                                >
+                                                                    <span>
+                                                                        Matikan
+                                                                        Subtitle
+                                                                        (Off)
+                                                                    </span>
+                                                                    {selectedSubtitleId ===
+                                                                        'off' && (
+                                                                        <Check className="h-3.5 w-3.5 stroke-[3]" />
+                                                                    )}
+                                                                </button>
+
+                                                                {filtered.length >
+                                                                0 ? (
+                                                                    filtered.map(
+                                                                        (
+                                                                            sub,
+                                                                        ) => (
+                                                                            <button
+                                                                                key={
+                                                                                    sub.id
+                                                                                }
+                                                                                type="button"
+                                                                                onClick={() => {
+                                                                                    setSelectedSubtitleId(
+                                                                                        sub.id,
+                                                                                    );
+                                                                                    setShowSubtitleMenu(
+                                                                                        false,
+                                                                                    );
+                                                                                }}
+                                                                                className={`flex w-full cursor-pointer items-center justify-between rounded-xl px-2.5 py-1.5 text-left font-semibold ${
+                                                                                    selectedSubtitleId ===
+                                                                                    sub.id
+                                                                                        ? 'bg-emerald-500 font-black text-slate-950'
+                                                                                        : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                                                                                }`}
+                                                                            >
+                                                                                <div className="min-w-0 pr-1">
+                                                                                    <div className="flex items-center gap-1.5">
+                                                                                        <span className="truncate">
+                                                                                            {
+                                                                                                sub.label
+                                                                                            }
+                                                                                        </span>
+                                                                                        {sub.source && (
+                                                                                            <span
+                                                                                                className={`shrink-0 rounded px-1 text-[9px] font-bold ${
+                                                                                                    selectedSubtitleId ===
+                                                                                                    sub.id
+                                                                                                        ? 'bg-slate-950/20 text-slate-950'
+                                                                                                        : 'bg-white/10 text-emerald-300'
+                                                                                                }`}
+                                                                                            >
+                                                                                                {
+                                                                                                    sub.source
+                                                                                                }
+                                                                                            </span>
+                                                                                        )}
+                                                                                    </div>
+                                                                                    {sub.fileName && (
+                                                                                        <p
+                                                                                            className={`truncate text-[10px] ${
+                                                                                                selectedSubtitleId ===
+                                                                                                sub.id
+                                                                                                    ? 'text-slate-900/80'
+                                                                                                    : 'text-slate-400'
+                                                                                            }`}
+                                                                                        >
+                                                                                            {
+                                                                                                sub.fileName
+                                                                                            }
+                                                                                        </p>
+                                                                                    )}
+                                                                                </div>
+                                                                                {selectedSubtitleId ===
+                                                                                    sub.id && (
+                                                                                    <Check className="h-3.5 w-3.5 shrink-0 stroke-[3]" />
+                                                                                )}
+                                                                            </button>
+                                                                        ),
+                                                                    )
+                                                                ) : (
+                                                                    <div className="py-2 text-center text-[11px] text-slate-400">
+                                                                        {isLoadingSubtitles
+                                                                            ? 'Memuat subtitle...'
+                                                                            : 'Subtitle belum tersedia'}
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        </>
+                                                    );
+                                                })()}
+
+                                                <form
+                                                    onSubmit={(e) => {
+                                                        e.preventDefault();
+                                                        if (
+                                                            customSubUrlInput.trim()
+                                                        ) {
+                                                            handleAddSubtitleUrl(
+                                                                customSubUrlInput,
+                                                            );
+                                                            setCustomSubUrlInput(
+                                                                '',
+                                                            );
+                                                        }
+                                                    }}
+                                                    className="flex items-center gap-1 border-t border-white/10 pt-2"
+                                                >
+                                                    <input
+                                                        type="url"
+                                                        value={
+                                                            customSubUrlInput
+                                                        }
+                                                        onChange={(e) =>
+                                                            setCustomSubUrlInput(
+                                                                e.target.value,
+                                                            )
+                                                        }
+                                                        placeholder="Tempel URL .srt / .vtt..."
+                                                        className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/50 px-2 py-1 text-[11px] text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+                                                    />
+                                                    <button
+                                                        type="submit"
+                                                        className="shrink-0 cursor-pointer rounded-lg bg-emerald-500 px-2 py-1 text-[10px] font-bold text-slate-950 hover:bg-emerald-400"
+                                                    >
+                                                        Pakai
+                                                    </button>
+                                                </form>
+
+                                                <label className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-white/5 px-3 py-1.5 text-[11px] font-semibold text-slate-300 hover:bg-white/10">
+                                                    <Upload className="h-3.5 w-3.5 text-emerald-400" />
+                                                    <span>
+                                                        Unggah Subtitle (.srt /
+                                                        .vtt)
+                                                    </span>
+                                                    <input
+                                                        type="file"
+                                                        accept=".srt,.vtt"
+                                                        className="hidden"
+                                                        onChange={
+                                                            handleUploadLocalSubtitle
+                                                        }
+                                                    />
+                                                </label>
+                                            </div>
+                                        </>
+                                    )}
+                                </div>
+                            )}
 
                             {/* Series Season & Episode Picker */}
                             {media.type === 'series' && (

@@ -26,6 +26,12 @@ Route::get('/watch/{id}', function ($id) {
     ]);
 })->name('watch');
 
+Route::get('/simulasi-player/{id?}', function ($id = 'tmdb-mov-27205') {
+    return inertia('simulasi-player', [
+        'id' => $id,
+    ]);
+})->name('simulasi-player');
+
 $checkZetwareMediaHandler = function (Request $request) {
     $rawCandidates = $request->input('candidates') ?? $request->query('candidates');
     if (is_array($rawCandidates)) {
@@ -692,15 +698,17 @@ $subtitlesSearchHandler = function (Request $request) {
     $season = (int) $request->query('season', 1);
     $episode = (int) $request->query('episode', 1);
     $imdbId = $request->query('imdb_id');
+    $requestedSource = strtolower((string) $request->query('source', 'all'));
+    $forceRefresh = $request->boolean('refresh');
 
     if (! $tmdbId && ! $imdbId) {
-        return response()->json(['success' => false, 'subtitles' => []]);
+        return response()->json(['success' => false, 'subtitles' => [], 'sources' => []]);
     }
 
     $token = (string) config('services.tmdb.read_token', 'eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJhZjNiOGQ3ZTAyZGViZjMzMDJkZTkyNzM2M2Y5MDVhNSIsIm5iZiI6MTc5MTMxNjg4Ny40MjUsInN1YiI6IjZhYzU1Mzk3N2ZhZGRlYzkyZGJiYzM2ZiIsInNjb3BlcyI6WyJhcGlfcmVhZCJdLCJ2ZXJzaW9uIjoxfQ.1QPNbFQVmR2xtf4vAh0Cb0I0XfuEM2uyQo0ksHE0NTs');
 
     // 1. Resolve IMDb ID from TMDB if not provided
-    if (empty($imdbId)) {
+    if (empty($imdbId) && $tmdbId) {
         $cacheKey = "tmdb_imdb_{$type}_{$tmdbId}";
         $imdbId = Cache::remember($cacheKey, 604800, function () use ($tmdbId, $type, $token) {
             $endpoint = ($type === 'series' || $type === 'tv') ? 'tv' : 'movie';
@@ -721,38 +729,6 @@ $subtitlesSearchHandler = function (Request $request) {
         });
     }
 
-    if (! $imdbId) {
-        return response()->json(['success' => false, 'subtitles' => []]);
-    }
-
-    // 2. Query Subtitles via OpenSubtitles / Stremio API
-    $cacheKeySubs = "subs_{$imdbId}_{$type}_{$season}_{$episode}";
-    $rawSubtitles = Cache::remember($cacheKeySubs, 43200, function () use ($imdbId, $type, $season, $episode) {
-        $url = ($type === 'series' || $type === 'tv')
-            ? "https://opensubtitles-v3.strem.io/subtitles/series/{$imdbId}:{$season}:{$episode}.json"
-            : "https://opensubtitles-v3.strem.io/subtitles/movie/{$imdbId}.json";
-
-        $ch = curl_init($url);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 6);
-        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-        curl_setopt($ch, CURLOPT_USERAGENT, 'ZTV-Stream/1.0');
-        $res = curl_exec($ch);
-        curl_close($ch);
-        if (is_string($res)) {
-            $data = json_decode($res, true);
-
-            return is_array($data) ? ($data['subtitles'] ?? []) : [];
-        }
-
-        return [];
-    });
-
-    if (empty($rawSubtitles)) {
-        return response()->json(['success' => true, 'imdb_id' => $imdbId, 'subtitles' => []]);
-    }
-
     $langLabels = [
         'ind' => 'Bahasa Indonesia',
         'id' => 'Bahasa Indonesia',
@@ -761,44 +737,240 @@ $subtitlesSearchHandler = function (Request $request) {
         'zho' => 'Mandarin',
         'chi' => 'Mandarin',
         'jpn' => 'Jepang',
+        'ja' => 'Jepang',
         'kor' => 'Korea',
+        'ko' => 'Korea',
         'spa' => 'Spanyol',
+        'es' => 'Spanyol',
         'fre' => 'Prancis',
         'fra' => 'Prancis',
+        'fr' => 'Prancis',
         'ger' => 'Jerman',
         'deu' => 'Jerman',
+        'de' => 'Jerman',
         'ara' => 'Arab',
+        'ar' => 'Arab',
         'rus' => 'Rusia',
+        'ru' => 'Rusia',
         'por' => 'Portugis',
+        'pt' => 'Portugis',
         'pob' => 'Portugis (BR)',
         'tha' => 'Thailand',
+        'th' => 'Thailand',
         'vie' => 'Vietnam',
+        'vi' => 'Vietnam',
+        'msa' => 'Melayu',
+        'ms' => 'Melayu',
     ];
+
+    $normalizeLang = function (?string $rawLang) use ($langLabels): array {
+        $code = strtolower(trim((string) $rawLang));
+        if ($code === 'ind' || $code === 'id' || $code === 'indonesian') {
+            return ['id', 'Bahasa Indonesia'];
+        }
+        if ($code === 'eng' || $code === 'en' || $code === 'english') {
+            return ['en', 'English'];
+        }
+        $label = $langLabels[$code] ?? ($code !== '' ? ucfirst($code) : 'Unknown');
+
+        return [$code ?: 'unknown', $label];
+    };
+
+    $rawEntries = [];
+    $activeSources = [];
+
+    // Source 1: OpenSubtitles (Stremio v3 - Keyless)
+    if ($imdbId && ($requestedSource === 'all' || $requestedSource === 'opensubtitles')) {
+        $activeSources[] = 'OpenSubtitles';
+        $cacheKeySubs = "subs_os_{$imdbId}_{$type}_{$season}_{$episode}";
+        if ($forceRefresh) {
+            Cache::forget($cacheKeySubs);
+        }
+        $osSubs = Cache::remember($cacheKeySubs, 43200, function () use ($imdbId, $type, $season, $episode) {
+            $url = ($type === 'series' || $type === 'tv')
+                ? "https://opensubtitles-v3.strem.io/subtitles/series/{$imdbId}:{$season}:{$episode}.json"
+                : "https://opensubtitles-v3.strem.io/subtitles/movie/{$imdbId}.json";
+
+            $ch = curl_init($url);
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 6);
+            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+            curl_setopt($ch, CURLOPT_USERAGENT, 'ZTV-Stream/1.0');
+            $res = curl_exec($ch);
+            curl_close($ch);
+            if (is_string($res)) {
+                $data = json_decode($res, true);
+
+                return is_array($data) ? ($data['subtitles'] ?? []) : [];
+            }
+
+            return [];
+        });
+
+        foreach ($osSubs as $sub) {
+            $downloadUrl = $sub['url'] ?? '';
+            if (! $downloadUrl) {
+                continue;
+            }
+            $rawEntries[] = [
+                'id' => 'os-'.($sub['id'] ?? md5($downloadUrl)),
+                'rawLang' => (string) ($sub['lang'] ?? 'unknown'),
+                'fileName' => (string) ($sub['subtitleFileName'] ?? ''),
+                'downloadUrl' => $downloadUrl,
+                'source' => 'OpenSubtitles',
+            ];
+        }
+    }
+
+    // Source 2: Wyzie Subs (https://sub.wyzie.io/search - requires WYZIE_API_KEY)
+    $wyzieKey = (string) config('services.wyzie.key');
+    if ($wyzieKey !== '' && $tmdbId && ($requestedSource === 'all' || $requestedSource === 'wyzie')) {
+        $activeSources[] = 'Wyzie';
+        $cacheKeyWyzie = "subs_wyzie_{$tmdbId}_{$type}_{$season}_{$episode}";
+        if ($forceRefresh) {
+            Cache::forget($cacheKeyWyzie);
+        }
+        $wyzieSubs = Cache::remember($cacheKeyWyzie, 43200, function () use ($tmdbId, $type, $season, $episode, $wyzieKey) {
+            $qs = [
+                'id' => $tmdbId,
+                'key' => $wyzieKey,
+            ];
+            if ($type === 'series' || $type === 'tv') {
+                $qs['season'] = $season;
+                $qs['episode'] = $episode;
+            }
+            $url = 'https://sub.wyzie.io/search?'.http_build_query($qs);
+
+            $ch = curl_init($url);
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 6);
+            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+            curl_setopt($ch, CURLOPT_USERAGENT, 'ZTV-Stream/1.0');
+            $res = curl_exec($ch);
+            curl_close($ch);
+            if (is_string($res)) {
+                $data = json_decode($res, true);
+
+                return is_array($data) && ! isset($data['code']) ? $data : [];
+            }
+
+            return [];
+        });
+
+        foreach ($wyzieSubs as $sub) {
+            if (! is_array($sub)) {
+                continue;
+            }
+            $downloadUrl = (string) ($sub['url'] ?? '');
+            if (! $downloadUrl) {
+                continue;
+            }
+            $rawEntries[] = [
+                'id' => 'wyzie-'.($sub['id'] ?? md5($downloadUrl)),
+                'rawLang' => (string) ($sub['language'] ?? $sub['lang'] ?? 'unknown'),
+                'fileName' => (string) ($sub['display'] ?? $sub['fileName'] ?? ''),
+                'downloadUrl' => $downloadUrl,
+                'source' => 'Wyzie',
+            ];
+        }
+    }
+
+    // Source 3: SubDL API (https://api.subdl.com/api/v1/subtitles - requires SUBDL_API_KEY)
+    $subdlKey = (string) config('services.subdl.key');
+    if ($subdlKey !== '' && ($imdbId || $tmdbId) && ($requestedSource === 'all' || $requestedSource === 'subdl')) {
+        $activeSources[] = 'SubDL';
+        $cacheKeySubdl = "subs_subdl_{$imdbId}_{$tmdbId}_{$type}_{$season}_{$episode}";
+        if ($forceRefresh) {
+            Cache::forget($cacheKeySubdl);
+        }
+        $subdlSubs = Cache::remember($cacheKeySubdl, 43200, function () use ($imdbId, $tmdbId, $type, $season, $episode, $subdlKey) {
+            $qs = [
+                'api_key' => $subdlKey,
+                'type' => ($type === 'series' || $type === 'tv') ? 'tv' : 'movie',
+                'languages' => 'ID,EN',
+                'subs_per_page' => 20,
+            ];
+            if ($imdbId) {
+                $qs['imdb_id'] = $imdbId;
+            } elseif ($tmdbId) {
+                $qs['tmdb_id'] = $tmdbId;
+            }
+            if ($type === 'series' || $type === 'tv') {
+                $qs['season_number'] = $season;
+                $qs['episode_number'] = $episode;
+            }
+            $url = 'https://api.subdl.com/api/v1/subtitles?'.http_build_query($qs);
+
+            $ch = curl_init($url);
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 6);
+            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+            curl_setopt($ch, CURLOPT_USERAGENT, 'ZTV-Stream/1.0');
+            $res = curl_exec($ch);
+            curl_close($ch);
+            if (is_string($res)) {
+                $data = json_decode($res, true);
+
+                return (is_array($data) && ! empty($data['status']) && is_array($data['subtitles'] ?? null))
+                    ? $data['subtitles']
+                    : [];
+            }
+
+            return [];
+        });
+
+        foreach ($subdlSubs as $sub) {
+            if (! is_array($sub) || empty($sub['url'])) {
+                continue;
+            }
+            $rawUrl = (string) $sub['url'];
+            $downloadUrl = str_starts_with($rawUrl, 'http')
+                ? $rawUrl
+                : 'https://dl.subdl.com'.$rawUrl;
+
+            $rawEntries[] = [
+                'id' => 'subdl-'.md5($downloadUrl),
+                'rawLang' => (string) ($sub['language'] ?? $sub['lang'] ?? 'unknown'),
+                'fileName' => (string) ($sub['release_name'] ?? $sub['name'] ?? ''),
+                'downloadUrl' => $downloadUrl,
+                'source' => 'SubDL',
+            ];
+        }
+    }
+
+    if (empty($rawEntries)) {
+        return response()->json([
+            'success' => true,
+            'imdb_id' => $imdbId,
+            'sources' => $activeSources,
+            'subtitles' => [],
+        ]);
+    }
 
     $processed = [];
     $seenUrls = [];
 
-    foreach ($rawSubtitles as $sub) {
-        $downloadUrl = $sub['url'] ?? '';
+    foreach ($rawEntries as $entry) {
+        $downloadUrl = $entry['downloadUrl'];
         if (! $downloadUrl || isset($seenUrls[$downloadUrl])) {
             continue;
         }
         $seenUrls[$downloadUrl] = true;
 
-        $langCode = strtolower($sub['lang'] ?? 'unknown');
-        $standardCode = ($langCode === 'ind') ? 'id' : (($langCode === 'eng') ? 'en' : $langCode);
-        $baseLabel = $langLabels[$langCode] ?? ucfirst($langCode);
-
+        [$standardCode, $baseLabel] = $normalizeLang($entry['rawLang']);
         $vttProxyUrl = '/api/subtitles/vtt?url='.urlencode($downloadUrl);
 
         $processed[] = [
-            'id' => (string) ($sub['id'] ?? uniqid()),
+            'id' => (string) $entry['id'],
             'lang' => $standardCode,
-            'rawLang' => $langCode,
+            'rawLang' => strtolower($entry['rawLang']),
             'baseLabel' => $baseLabel,
-            'fileName' => $sub['subtitleFileName'] ?? '',
+            'fileName' => $entry['fileName'],
             'url' => $vttProxyUrl,
-            'source' => 'OpenSubtitles',
+            'source' => $entry['source'],
             'isDefault' => false,
         ];
     }
@@ -854,6 +1026,7 @@ $subtitlesSearchHandler = function (Request $request) {
     return response()->json([
         'success' => true,
         'imdb_id' => $imdbId,
+        'sources' => $activeSources,
         'subtitles' => $processed,
     ]);
 };
@@ -869,7 +1042,7 @@ $subtitlesVttProxyHandler = function (Request $request) {
         $ch = curl_init($targetUrl);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 8);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 10);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
         curl_setopt($ch, CURLOPT_USERAGENT, 'ZTV-Stream/1.0');
         $raw = curl_exec($ch);
@@ -877,6 +1050,33 @@ $subtitlesVttProxyHandler = function (Request $request) {
 
         if (! is_string($raw) || empty($raw)) {
             return "WEBVTT\n\n";
+        }
+
+        // If response is a ZIP archive (e.g. SubDL), extract the first .srt or .vtt file
+        if (str_starts_with($raw, 'PK') && class_exists(ZipArchive::class)) {
+            $tmpFile = tempnam(sys_get_temp_dir(), 'ztv_sub_');
+            if ($tmpFile !== false) {
+                file_put_contents($tmpFile, $raw);
+                $zip = new ZipArchive();
+                if ($zip->open($tmpFile) === true) {
+                    $extracted = '';
+                    for ($i = 0; $i < $zip->numFiles; $i++) {
+                        $name = $zip->getNameIndex($i);
+                        if (is_string($name) && preg_match('/\.(srt|vtt)$/i', $name)) {
+                            $content = $zip->getFromIndex($i);
+                            if (is_string($content) && trim($content) !== '') {
+                                $extracted = $content;
+                                break;
+                            }
+                        }
+                    }
+                    $zip->close();
+                    if ($extracted !== '') {
+                        $raw = $extracted;
+                    }
+                }
+                @unlink($tmpFile);
+            }
         }
 
         // Clean UTF-8 BOM

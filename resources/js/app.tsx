@@ -19,7 +19,8 @@ void createInertiaApp({
                 name === 'privacy' ||
                 name === 'cookies' ||
                 name === 'detail' ||
-                name === 'watch':
+                name === 'watch' ||
+                name === 'simulasi-player':
                 return null;
             case name.startsWith('auth/'):
                 return AuthLayout;

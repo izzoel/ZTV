@@ -7,6 +7,8 @@ import {
     Monitor,
     Subtitles,
     Upload,
+    RefreshCw,
+    Link as LinkIcon,
     X,
 } from 'lucide-react';
 import {
@@ -29,6 +31,8 @@ export interface ZetwareGlowingBadgeProps {
     selectedSubtitleId?: string | 'off';
     onSelectSubtitle?: (id: string | 'off') => void;
     isLoadingSubtitles?: boolean;
+    onRefreshSubtitles?: () => void;
+    onAddSubtitleUrl?: (url: string) => void;
     onUploadSubtitle?: (e: React.ChangeEvent<HTMLInputElement>) => void;
     onActivateZetware?: () => void;
     onToggleDefault?: (enabled: boolean) => void;
@@ -43,9 +47,11 @@ export default function ZetwareGlowingBadge({
     currentStreamUrl,
     onSelectStream,
     subtitles = [],
-    selectedSubtitleId = 'id',
+    selectedSubtitleId = 'off',
     onSelectSubtitle,
     isLoadingSubtitles = false,
+    onRefreshSubtitles,
+    onAddSubtitleUrl,
     onUploadSubtitle,
     onActivateZetware,
     onToggleDefault,
@@ -57,6 +63,21 @@ export default function ZetwareGlowingBadge({
     const [isOpen, setIsOpen] = useState<boolean>(false);
     const [isDefault, setIsDefault] = useState<boolean>(false);
     const [mounted, setMounted] = useState<boolean>(false);
+    const [subSourceFilter, setSubSourceFilter] = useState<string>('all');
+    const [customSubUrl, setCustomSubUrl] = useState<string>('');
+
+    const availableSubSources = Array.from(
+        new Set(
+            (subtitles || [])
+                .map((s) => s.source || 'OpenSubtitles')
+                .filter(Boolean),
+        ),
+    );
+    const filteredSubtitles = (subtitles || []).filter((s) =>
+        subSourceFilter === 'all'
+            ? true
+            : (s.source || 'OpenSubtitles') === subSourceFilter,
+    );
 
     useEffect(() => {
         setMounted(true);
@@ -382,12 +403,65 @@ export default function ZetwareGlowingBadge({
                                                 Pilih Subtitle (Terjemahan)
                                             </span>
                                         </div>
-                                        {isLoadingSubtitles && (
-                                            <span className="animate-pulse text-[10px] font-normal text-emerald-400">
-                                                Memuat...
-                                            </span>
-                                        )}
+                                        <div className="flex items-center gap-1.5">
+                                            {isLoadingSubtitles && (
+                                                <span className="animate-pulse text-[10px] font-normal text-emerald-400">
+                                                    Memuat...
+                                                </span>
+                                            )}
+                                            {onRefreshSubtitles && (
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        onRefreshSubtitles();
+                                                    }}
+                                                    disabled={isLoadingSubtitles}
+                                                    className="cursor-pointer rounded-md bg-white/5 p-1 text-emerald-300 transition hover:bg-white/15 disabled:opacity-50"
+                                                    title="Muat Ulang Subtitle"
+                                                >
+                                                    <RefreshCw
+                                                        className={`h-3 w-3 ${isLoadingSubtitles ? 'animate-spin' : ''}`}
+                                                    />
+                                                </button>
+                                            )}
+                                        </div>
                                     </div>
+
+                                    {availableSubSources.length > 1 && (
+                                        <div className="no-scrollbar mb-1.5 flex items-center gap-1 overflow-x-auto px-1">
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setSubSourceFilter('all')
+                                                }
+                                                className={`shrink-0 cursor-pointer rounded-md px-2 py-0.5 text-[10px] font-bold transition ${
+                                                    subSourceFilter === 'all'
+                                                        ? 'bg-emerald-500 text-slate-950'
+                                                        : 'bg-white/5 text-slate-400 hover:text-white'
+                                                }`}
+                                            >
+                                                Semua ({subtitles.length})
+                                            </button>
+                                            {availableSubSources.map((src) => (
+                                                <button
+                                                    key={src}
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setSubSourceFilter(src)
+                                                    }
+                                                    className={`shrink-0 cursor-pointer rounded-md px-2 py-0.5 text-[10px] font-bold transition ${
+                                                        subSourceFilter === src
+                                                            ? 'bg-emerald-500 text-slate-950'
+                                                            : 'bg-white/5 text-slate-400 hover:text-white'
+                                                    }`}
+                                                >
+                                                    {src}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+
                                     <div className="no-scrollbar mt-1 max-h-44 space-y-1.5 overflow-y-auto sm:max-h-36 sm:space-y-1">
                                         <button
                                             type="button"
@@ -407,8 +481,8 @@ export default function ZetwareGlowingBadge({
                                             )}
                                         </button>
 
-                                        {subtitles && subtitles.length > 0 ? (
-                                            subtitles.map((sub) => (
+                                        {filteredSubtitles.length > 0 ? (
+                                            filteredSubtitles.map((sub) => (
                                                 <button
                                                     key={sub.id}
                                                     type="button"
@@ -434,6 +508,18 @@ export default function ZetwareGlowingBadge({
                                                             <span className="truncate">
                                                                 {sub.label}
                                                             </span>
+                                                            {sub.source && (
+                                                                <span
+                                                                    className={`shrink-0 rounded px-1 py-0.2 text-[9px] font-bold ${
+                                                                        selectedSubtitleId ===
+                                                                        sub.id
+                                                                            ? 'bg-slate-950/20 text-slate-950'
+                                                                            : 'bg-white/10 text-emerald-300'
+                                                                    }`}
+                                                                >
+                                                                    {sub.source}
+                                                                </span>
+                                                            )}
                                                         </div>
                                                         {sub.fileName && (
                                                             <p
@@ -462,6 +548,42 @@ export default function ZetwareGlowingBadge({
                                             </div>
                                         )}
                                     </div>
+
+                                    {/* Tambah URL Subtitle Eksternal */}
+                                    {onAddSubtitleUrl && (
+                                        <form
+                                            onSubmit={(e) => {
+                                                e.preventDefault();
+                                                if (customSubUrl.trim()) {
+                                                    onAddSubtitleUrl(
+                                                        customSubUrl.trim(),
+                                                    );
+                                                    setCustomSubUrl('');
+                                                    setIsOpen(false);
+                                                }
+                                            }}
+                                            className="mt-2 flex items-center gap-1.5 border-t border-white/10 pt-2"
+                                        >
+                                            <LinkIcon className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                                            <input
+                                                type="url"
+                                                value={customSubUrl}
+                                                onChange={(e) =>
+                                                    setCustomSubUrl(
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                placeholder="Tempel URL .srt / .vtt..."
+                                                className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-[11px] text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+                                            />
+                                            <button
+                                                type="submit"
+                                                className="shrink-0 cursor-pointer rounded-lg bg-emerald-500 px-2 py-1 text-[10px] font-bold text-slate-950 hover:bg-emerald-400"
+                                            >
+                                                Pakai
+                                            </button>
+                                        </form>
+                                    )}
 
                                     {/* Unggah Subtitle Lokal */}
                                     {onUploadSubtitle && (

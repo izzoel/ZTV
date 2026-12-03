@@ -17,7 +17,13 @@ export interface SubtitleTrack {
 export interface SubtitleSearchResponse {
     success: boolean;
     imdb_id?: string;
+    sources?: string[];
     subtitles: SubtitleTrack[];
+}
+
+export interface FetchSubtitlesOptions {
+    source?: string;
+    refresh?: boolean;
 }
 
 /**
@@ -29,6 +35,7 @@ export async function fetchSubtitlesForMedia(
     season: number = 1,
     episode: number = 1,
     imdbId?: string,
+    options?: FetchSubtitlesOptions,
 ): Promise<SubtitleTrack[]> {
     if (!tmdbId && !imdbId) return [];
 
@@ -40,6 +47,12 @@ export async function fetchSubtitlesForMedia(
         if (type === 'series') {
             params.set('season', String(season));
             params.set('episode', String(episode));
+        }
+        if (options?.source && options.source !== 'all') {
+            params.set('source', options.source);
+        }
+        if (options?.refresh) {
+            params.set('refresh', '1');
         }
 
         const res = await fetch(`/api/subtitles?${params.toString()}`);
@@ -66,6 +79,13 @@ export async function fetchSubtitlesForMedia(
         console.warn('Failed to fetch subtitles:', err);
         return [];
     }
+}
+
+/**
+ * Wrap any external .srt / .vtt / .zip subtitle URL with the backend VTT sanitizer proxy
+ */
+export function createProxySubtitleUrl(rawUrl: string): string {
+    return `/api/subtitles/vtt?url=${encodeURIComponent(rawUrl.trim())}`;
 }
 
 /**

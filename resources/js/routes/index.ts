@@ -1,4 +1,4 @@
-import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition, applyUrlDefaults } from './../wayfinder'
+import { queryParams, type RouteQueryOptions, type RouteDefinition, type RouteFormDefinition, applyUrlDefaults, validateParameters } from './../wayfinder'
 /**
 * @see \Laravel\Fortify\Http\Controllers\AuthenticatedSessionController::login
 * @see vendor/laravel/fortify/src/Http/Controllers/AuthenticatedSessionController.php:47
@@ -643,6 +643,102 @@ watchForm.head = (args: { id: string | number } | [id: string | number ] | strin
 })
 
 watch.form = watchForm
+
+/**
+* @see routes/web.php:29
+* @route '/simulasi-player/{id?}'
+*/
+export const simulasiPlayer = (args?: { id?: string | number } | [id: string | number ] | string | number, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
+    url: simulasiPlayer.url(args, options),
+    method: 'get',
+})
+
+simulasiPlayer.definition = {
+    methods: ["get","head"],
+    url: '/simulasi-player/{id?}',
+} satisfies RouteDefinition<["get","head"]>
+
+/**
+* @see routes/web.php:29
+* @route '/simulasi-player/{id?}'
+*/
+simulasiPlayer.url = (args?: { id?: string | number } | [id: string | number ] | string | number, options?: RouteQueryOptions) => {
+    if (typeof args === 'string' || typeof args === 'number') {
+        args = { id: args }
+    }
+
+    if (Array.isArray(args)) {
+        args = {
+            id: args[0],
+        }
+    }
+
+    args = applyUrlDefaults(args)
+
+    validateParameters(args, [
+        "id",
+    ])
+
+    const parsedArgs = {
+        id: args?.id,
+    }
+
+    return simulasiPlayer.definition.url
+            .replace('{id?}', parsedArgs.id?.toString() ?? '')
+            .replace(/\/+$/, '') + queryParams(options)
+}
+
+/**
+* @see routes/web.php:29
+* @route '/simulasi-player/{id?}'
+*/
+simulasiPlayer.get = (args?: { id?: string | number } | [id: string | number ] | string | number, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
+    url: simulasiPlayer.url(args, options),
+    method: 'get',
+})
+
+/**
+* @see routes/web.php:29
+* @route '/simulasi-player/{id?}'
+*/
+simulasiPlayer.head = (args?: { id?: string | number } | [id: string | number ] | string | number, options?: RouteQueryOptions): RouteDefinition<'head'> => ({
+    url: simulasiPlayer.url(args, options),
+    method: 'head',
+})
+
+/**
+* @see routes/web.php:29
+* @route '/simulasi-player/{id?}'
+*/
+const simulasiPlayerForm = (args?: { id?: string | number } | [id: string | number ] | string | number, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
+    action: simulasiPlayer.url(args, options),
+    method: 'get',
+})
+
+/**
+* @see routes/web.php:29
+* @route '/simulasi-player/{id?}'
+*/
+simulasiPlayerForm.get = (args?: { id?: string | number } | [id: string | number ] | string | number, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
+    action: simulasiPlayer.url(args, options),
+    method: 'get',
+})
+
+/**
+* @see routes/web.php:29
+* @route '/simulasi-player/{id?}'
+*/
+simulasiPlayerForm.head = (args?: { id?: string | number } | [id: string | number ] | string | number, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
+    action: simulasiPlayer.url(args, {
+        [options?.mergeQuery ? 'mergeQuery' : 'query']: {
+            _method: 'HEAD',
+            ...(options?.query ?? options?.mergeQuery ?? {}),
+        }
+    }),
+    method: 'get',
+})
+
+simulasiPlayer.form = simulasiPlayerForm
 
 /**
 * @see \Inertia\Controller::__invoke

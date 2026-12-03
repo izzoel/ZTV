@@ -50,6 +50,7 @@ import {
 import {
     fetchSubtitlesForMedia,
     convertSrtToVttBlob,
+    createProxySubtitleUrl,
     SubtitleTrack,
 } from '@/lib/subtitleService';
 import ZetwareGlowingBadge from '@/components/streaming/ZetwareGlowingBadge';
@@ -224,37 +225,55 @@ export default function VideoPlayerModal({
     }, [item, selectedSeason, selectedEpisode]);
 
     // Automatic fetch subtitles for Zetware Cloud / Local MP4 (Opsi B)
-    useEffect(() => {
-        let isMounted = true;
+    const loadSubtitles = async (forceRefresh: boolean = false) => {
         if (!item) return;
-
         setIsLoadingSubtitles(true);
-        fetchSubtitlesForMedia(
-            currentTmdbId,
-            item.type,
-            selectedSeason,
-            selectedEpisode,
-        ).then((subs) => {
-            if (!isMounted) return;
+        try {
+            const subs = await fetchSubtitlesForMedia(
+                currentTmdbId,
+                item.type,
+                selectedSeason,
+                selectedEpisode,
+                undefined,
+                { refresh: forceRefresh },
+            );
+            setSubtitles((prev) => {
+                const customTracks = prev.filter(
+                    (s) => s.source === 'Lokal' || s.source === 'URL',
+                );
+                const merged = [...customTracks, ...subs];
+                if (merged.length > 0) {
+                    setSelectedSubtitles((curr) => {
+                        if (
+                            curr !== 'off' &&
+                            merged.some((track) => track.id === curr)
+                        ) {
+                            return curr;
+                        }
+                        const defaultTrack =
+                            merged.find((s) => s.isDefault) || merged[0];
+                        return defaultTrack.id;
+                    });
+                } else {
+                    setSelectedSubtitles('off');
+                }
+                return merged;
+            });
+        } finally {
             setIsLoadingSubtitles(false);
-            setSubtitles(subs);
-            if (subs.length > 0) {
-                const defaultTrack = subs.find((s) => s.isDefault) || subs[0];
-                setSelectedSubtitles(defaultTrack.id);
-            } else {
-                setSelectedSubtitles('off');
-            }
-        });
+        }
+    };
 
-        return () => {
-            isMounted = false;
-        };
+    useEffect(() => {
+        if (!item) return;
+        loadSubtitles(false);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [item, currentTmdbId, selectedSeason, selectedEpisode]);
 
-    // Sync HTML5 video textTracks when selectedSubtitles changes
+    // Sync HTML5 video textTracks when selectedSubtitles, subtitles, or video source changes
     useEffect(() => {
         const video = videoRef.current;
-        if (!video || !video.textTracks) return;
+        if (!video || !video.textTracks || useStreambertEmbed) return;
 
         let isSyncing = false;
         const syncTracks = () => {
@@ -270,12 +289,11 @@ export default function VideoPlayerModal({
                     const t = tracks[i];
                     const sub = subtitles[i];
 
-                    // Strictly match by ID or exact unique label or corresponding index to prevent duplicate tracks showing simultaneously
                     const isSelected =
                         selectedSubtitles !== 'off' &&
                         ((t.id && t.id === selectedSubtitles) ||
                             (targetSub && t.label === targetSub.label) ||
-                            (sub && sub.id === selectedSubtitles));
+                            (!targetSub && sub && sub.id === selectedSubtitles));
 
                     const targetMode = isSelected ? 'showing' : 'disabled';
                     if (t.mode !== targetMode) {
@@ -288,12 +306,37 @@ export default function VideoPlayerModal({
         };
 
         syncTracks();
-        const timer = setTimeout(syncTracks, 300);
+        const timer1 = setTimeout(syncTracks, 150);
+        const timer2 = setTimeout(syncTracks, 500);
+
+        const trackList = video.textTracks;
+        trackList.addEventListener('addtrack', syncTracks);
+        video.addEventListener('loadedmetadata', syncTracks);
 
         return () => {
-            clearTimeout(timer);
+            clearTimeout(timer1);
+            clearTimeout(timer2);
+            trackList.removeEventListener('addtrack', syncTracks);
+            video.removeEventListener('loadedmetadata', syncTracks);
         };
-    }, [selectedSubtitles, subtitles]);
+    }, [selectedSubtitles, subtitles, zetwareDirectUrl, useStreambertEmbed]);
+
+    const handleAddSubtitleUrl = (rawUrl: string) => {
+        const trimmed = rawUrl.trim();
+        if (!trimmed) return;
+        const customTrack: SubtitleTrack = {
+            id: `url-${Date.now()}`,
+            lang: 'id',
+            label: 'URL Eksternal',
+            fileName: trimmed,
+            url: createProxySubtitleUrl(trimmed),
+            source: 'URL',
+            isDefault: true,
+        };
+        setSubtitles((prev) => [customTrack, ...prev]);
+        setSelectedSubtitles(customTrack.id);
+        setShowSubtitleMenu(false);
+    };
 
     // Handle user uploading local subtitle file (.srt / .vtt)
     const handleUploadLocalSubtitle = (
@@ -671,6 +714,8 @@ export default function VideoPlayerModal({
                                 selectedSubtitleId={selectedSubtitles}
                                 onSelectSubtitle={setSelectedSubtitles}
                                 isLoadingSubtitles={isLoadingSubtitles}
+                                onRefreshSubtitles={() => loadSubtitles(true)}
+                                onAddSubtitleUrl={handleAddSubtitleUrl}
                                 onUploadSubtitle={handleUploadLocalSubtitle}
                                 onActivateZetware={() => {
                                     setUseStreambertEmbed(false);
