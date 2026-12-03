@@ -5,6 +5,9 @@ export interface ZmcTargetParams {
     tmdb_id: string;
     m3u8_url: string;
     title: string;
+    media_type: 'movie' | 'tv';
+    season?: string;
+    episode?: string;
     enable_download: string;
     test_download: string;
     threads: string;
@@ -18,9 +21,6 @@ export interface ZmcSendResponse {
     data?: unknown;
 }
 
-/**
- * Build target query parameters for a given media item (compatible with Target API)
- */
 export function buildZmcParams(
     item: MediaItem,
     options?: {
@@ -31,8 +31,28 @@ export function buildZmcParams(
     },
 ): ZmcTargetParams {
     const tmdbId = String(
-        item.tmdbId || getTmdbIdForMedia(item.id, item.tmdbId) || '27205',
+        item.tmdbId || getTmdbIdForMedia(item.id, item.tmdbId) || '',
     );
+
+    if (!tmdbId) {
+        throw new Error('TMDB ID tidak ditemukan.');
+    }
+
+    const isSeries = item.type === 'series';
+    const mediaType = isSeries ? 'tv' : 'movie';
+
+    const season = options?.season ?? 1;
+    const episode = options?.episode ?? 1;
+
+    if (
+        isSeries &&
+        (!Number.isInteger(season) ||
+            !Number.isInteger(episode) ||
+            season < 1 ||
+            episode < 1)
+    ) {
+        throw new Error('Season dan episode harus berupa bilangan bulat positif.');
+    }
 
     const domain =
         typeof window !== 'undefined' &&
@@ -40,31 +60,36 @@ export function buildZmcParams(
             ? window.location.origin
             : 'https://cinema.zetware.id';
 
-    const mediaId = item.id.startsWith('tmdb-')
-        ? item.id
-        : `tmdb-${item.type === 'series' ? 'tv' : 'mov'}-${tmdbId}`;
+    // Normalisasi ID berdasarkan tipe media.
+    const mediaId = `tmdb-${isSeries ? 'tv' : 'mov'}-${tmdbId}`;
 
-    const season = options?.season || 1;
-    const episode = options?.episode || 1;
-    const query =
-        item.type === 'series' ? `?episode=${episode}&season=${season}` : '';
+    const query = isSeries
+        ? `?season=${season}&episode=${episode}`
+        : '';
+
     const watchUrl = `${domain}/watch/${mediaId}${query}`;
 
-    // Determine target m3u8 / stream URL
     let targetM3u8 = options?.directUrl || item.videoUrl || '';
+
     if (!targetM3u8 || options?.targetM3u8Type === 'watch') {
         targetM3u8 = watchUrl;
     }
 
-    const title =
-        item.type === 'series'
-            ? `${item.title.toUpperCase()} - S${season}E${episode}`
-            : item.title.toUpperCase();
+    const title = isSeries
+        ? `${item.title.toUpperCase()} - S${season}E${episode}`
+        : item.title.toUpperCase();
 
     return {
         tmdb_id: tmdbId,
         m3u8_url: targetM3u8,
         title,
+        media_type: mediaType,
+        ...(isSeries
+            ? {
+                  season: String(season),
+                  episode: String(episode),
+              }
+            : {}),
         enable_download: 'true',
         test_download: 'false',
         threads: '16',
@@ -83,18 +108,16 @@ export function getZmcBaseUrl(): string {
             // ignore
         }
     }
-    return 'http://100.81.252.14:8000/extract';
+    return 'http://100.81.252.14:8080/extract';
 }
 
-/**
- * Send target API extraction request to backend for a media item
- */
 export async function sendZmcRequest(
     item: MediaItem,
     options?: {
         season?: number;
         episode?: number;
         directUrl?: string;
+        targetM3u8Type?: 'watch' | 'stream' | 'zetware';
         customBaseUrl?: string;
     },
 ): Promise<ZmcSendResponse> {
@@ -102,6 +125,7 @@ export async function sendZmcRequest(
         season: options?.season,
         episode: options?.episode,
         directUrl: options?.directUrl,
+        targetM3u8Type: options?.targetM3u8Type,
     });
 
     const baseUrl = options?.customBaseUrl || getZmcBaseUrl();

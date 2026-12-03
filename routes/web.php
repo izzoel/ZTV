@@ -1,8 +1,11 @@
 <?php
 
+use App\Models\ZetwareCloudMedia;
+use App\Models\ZetwareResolution;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
 
 Route::inertia('/', 'welcome')->name('home');
 Route::inertia('/terms', 'terms')->name('terms');
@@ -75,8 +78,8 @@ $checkZetwareMediaHandler = function (Request $request) {
         $season = (int) ($request->input('season') ?? $request->query('season') ?? 1);
         $episode = (int) ($request->input('episode') ?? $request->query('episode') ?? 1);
 
-        $dbResolutions = \Illuminate\Support\Facades\Schema::hasTable('zetware_resolutions')
-            ? \App\Models\ZetwareResolution::getAllSuffixes()
+        $dbResolutions = Schema::hasTable('zetware_resolutions')
+            ? ZetwareResolution::getAllSuffixes()
             : [];
 
         $fallbackResolutions = [
@@ -116,7 +119,7 @@ $checkZetwareMediaHandler = function (Request $request) {
 
         $matchedCloudFolders = [];
         if (! empty($tmdbId)) {
-            $cloudMedia = \App\Models\ZetwareCloudMedia::where('tmdb_id', $tmdbId)->first();
+            $cloudMedia = ZetwareCloudMedia::where('tmdb_id', $tmdbId)->first();
             if ($cloudMedia && ! empty($cloudMedia->folder_name)) {
                 $matchedCloudFolders[] = trim($cloudMedia->folder_name);
             }
@@ -317,7 +320,7 @@ $checkZetwareMediaHandler = function (Request $request) {
             foreach ($folderVariants as $folder) {
                 $directoriesToScan[] = [
                     'path' => "$localBaseDir/$folder/$tmdbId",
-                    'urlPrefix' => "https://zetware.id/storage/movies/".rawurlencode($folder)."/{$tmdbId}",
+                    'urlPrefix' => 'https://zetware.id/storage/movies/'.rawurlencode($folder)."/{$tmdbId}",
                 ];
             }
             // Juga periksa langsung berdasarkan tmdb_id (contoh: /storage/movies/1058424/)
@@ -330,7 +333,7 @@ $checkZetwareMediaHandler = function (Request $request) {
             foreach ($folderVariants as $folder) {
                 $directoriesToScan[] = [
                     'path' => "$localBaseDir/$folder",
-                    'urlPrefix' => "https://zetware.id/storage/movies/".rawurlencode($folder),
+                    'urlPrefix' => 'https://zetware.id/storage/movies/'.rawurlencode($folder),
                 ];
             }
         }
@@ -910,7 +913,7 @@ Route::get('/api/subtitles', $subtitlesSearchHandler);
 Route::get('/api/subtitles/vtt', $subtitlesVttProxyHandler);
 
 $zmcSendHandler = function (Request $request) {
-    $baseUrl = $request->input('base_url') ?? $request->query('base_url') ?? 'http://100.81.252.14:8000/extract';
+    $baseUrl = $request->input('base_url') ?? $request->query('base_url') ?? 'http://100.81.252.14:8080/extract';
     $tmdbId = (string) ($request->input('tmdb_id') ?? $request->query('tmdb_id') ?? '');
     $m3u8Url = (string) ($request->input('m3u8_url') ?? $request->query('m3u8_url') ?? '');
     $title = (string) ($request->input('title') ?? $request->query('title') ?? '');
@@ -929,7 +932,7 @@ $zmcSendHandler = function (Request $request) {
 
     $trimmed = trim((string) $baseUrl);
     if (empty($trimmed)) {
-        $trimmed = 'http://100.81.252.14:8000/extract';
+        $trimmed = 'http://100.81.252.14:8080/extract';
     }
 
     $query = http_build_query($params);
@@ -972,12 +975,12 @@ Route::match(['get', 'post'], '/api/zmc/send', $zmcSendHandler);
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::inertia('dashboard', 'dashboard')->name('dashboard');
     Route::get('dashboard/cloud-media', function () {
-        $dbMedia = \App\Models\ZetwareCloudMedia::orderBy('created_at', 'asc')->get();
+        $dbMedia = ZetwareCloudMedia::orderBy('created_at', 'asc')->get();
 
         // Ambil data langsung dari server hostinger via API ZTV Extractor /check-tmdb
         $liveCloudMedia = [];
         try {
-            $ch = curl_init('http://100.81.252.14:8000/check-tmdb');
+            $ch = curl_init('http://100.81.252.14:8080/check-tmdb');
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
             curl_setopt($ch, CURLOPT_TIMEOUT, 6);
             $res = curl_exec($ch);
@@ -988,7 +991,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
                     $liveCloudMedia = $decoded['data'];
                 }
             }
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             // Abaikan jika offline
         }
 
@@ -1002,11 +1005,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Endpoint API untuk memeriksa live data /check-tmdb kapan saja
     Route::get('/api/admin/cloud-media/live-check-tmdb', function (Request $request) {
         $pathParam = $request->query('path_param');
-        $url = 'http://100.81.252.14:8000/check-tmdb' . ($pathParam ? '/' . rawurlencode($pathParam) : '');
+        $url = 'http://100.81.252.14:8080/check-tmdb'.($pathParam ? '/'.rawurlencode($pathParam) : '');
 
         $ch = curl_init($url);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 12);
+        // curl_setopt($ch, CURLOPT_TIMEOUT, 12);
         $res = curl_exec($ch);
         $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err = curl_error($ch);
@@ -1015,7 +1018,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         if ($err || empty($res)) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Gagal menghubungi service /check-tmdb: ' . $err,
+                'message' => 'Gagal menghubungi service /check-tmdb: '.$err,
                 'data' => [],
             ], 502);
         }
@@ -1025,7 +1028,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             foreach ($decoded['data'] as $item) {
                 if (! empty($item['resolutions']) && is_array($item['resolutions'])) {
                     foreach ($item['resolutions'] as $r) {
-                        \App\Models\ZetwareResolution::registerResolution($r, 'Dari live check-tmdb: ' . ($item['title'] ?? ''));
+                        ZetwareResolution::registerResolution($r, 'Dari live check-tmdb: '.($item['title'] ?? ''));
                     }
                 }
             }
@@ -1051,10 +1054,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         // Jika badge atau resolusi diinput, pastikan tersimpan di tabel resolusi
         if (! empty($validated['badge'])) {
-            \App\Models\ZetwareResolution::registerResolution($validated['badge'], 'Dari simpan cloud media: ' . $validated['title']);
+            ZetwareResolution::registerResolution($validated['badge'], 'Dari simpan cloud media: '.$validated['title']);
         }
 
-        $media = \App\Models\ZetwareCloudMedia::updateOrCreate(
+        $media = ZetwareCloudMedia::updateOrCreate(
             [
                 'tmdb_id' => $validated['tmdb_id'],
                 'type' => $validated['type'],
@@ -1072,7 +1075,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     })->name('admin.cloud-media.store');
 
     Route::delete('/api/admin/cloud-media/{id}', function ($id) {
-        $media = \App\Models\ZetwareCloudMedia::findOrFail($id);
+        $media = ZetwareCloudMedia::findOrFail($id);
         $media->delete();
 
         return response()->json([
@@ -1088,7 +1091,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // 1. Ambil data aktual langsung dari Hostinger server via ZTV Extractor API /check-tmdb
         $liveDiscovered = [];
         try {
-            $ch = curl_init('http://100.81.252.14:8000/check-tmdb');
+            $ch = curl_init('http://100.81.252.14:8080/check-tmdb');
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
             curl_setopt($ch, CURLOPT_TIMEOUT, 12);
             $liveRes = curl_exec($ch);
@@ -1100,12 +1103,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
                         if (! empty($ld['tmdb_id'])) {
                             $resList = $ld['resolutions'] ?? [];
                             foreach ($resList as $rItem) {
-                                \App\Models\ZetwareResolution::registerResolution($rItem, 'Dari sync cloud-media: ' . ($ld['title'] ?? ''));
+                                ZetwareResolution::registerResolution($rItem, 'Dari sync cloud-media: '.($ld['title'] ?? ''));
                             }
                             $badge = ! empty($resList) ? implode(' / ', $resList) : 'Cloud Direct';
                             $liveDiscovered[] = [
                                 'tmdb_id' => (int) $ld['tmdb_id'],
-                                'title' => $ld['title'] ?? ('TMDB ' . $ld['tmdb_id']),
+                                'title' => $ld['title'] ?? ('TMDB '.$ld['tmdb_id']),
                                 'folder_name' => $ld['folder_name'] ?? ($ld['title'] ?? ''),
                                 'type' => ($ld['type'] ?? 'movie') === 'series' ? 'series' : 'movie',
                                 'season' => $ld['season'] ?? null,
@@ -1119,7 +1122,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
                     }
                 }
             }
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             // Lanjut ke fallback list jika API offline
         }
 
@@ -1212,7 +1215,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // Gabungkan live items dengan deduplikasi tmdb_id + type
         $mergedMap = [];
         foreach (array_merge($cloudDirectories, $liveDiscovered) as $cItem) {
-            $key = $cItem['tmdb_id'] . '_' . ($cItem['type'] ?? 'movie');
+            $key = $cItem['tmdb_id'].'_'.($cItem['type'] ?? 'movie');
             $mergedMap[$key] = $cItem;
         }
         $cloudDirectories = array_values($mergedMap);
@@ -1223,7 +1226,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 if (! empty($ct['tmdb_id'])) {
                     $cloudDirectories[] = [
                         'tmdb_id' => (int) $ct['tmdb_id'],
-                        'title' => (string) ($ct['title'] ?? ('TMDB ' . $ct['tmdb_id'])),
+                        'title' => (string) ($ct['title'] ?? ('TMDB '.$ct['tmdb_id'])),
                         'folder_name' => (string) ($ct['folder_name'] ?? strtoupper($ct['title'] ?? '')),
                         'type' => ($ct['type'] ?? 'movie') === 'series' ? 'series' : 'movie',
                         'season' => isset($ct['season']) ? (int) $ct['season'] : null,
@@ -1250,7 +1253,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             $episode = $dirItem['episode'] ?? null;
 
             // Cek apakah TMDB ID sudah ada di tabel database
-            $existsInDb = \App\Models\ZetwareCloudMedia::where('tmdb_id', $tmdbId)
+            $existsInDb = ZetwareCloudMedia::where('tmdb_id', $tmdbId)
                 ->where('type', $type)
                 ->when($season !== null, fn ($q) => $q->where('season', $season))
                 ->when($episode !== null, fn ($q) => $q->where('episode', $episode))
@@ -1258,6 +1261,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
             if ($existsInDb) {
                 $existingCount++;
+
                 continue;
             }
 
@@ -1308,13 +1312,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
                             }
                         }
                     }
-                } catch (\Throwable $e) {
+                } catch (Throwable $e) {
                     // Fallback to initial values
                 }
             }
 
             // Simpan media baru ke database
-            $created = \App\Models\ZetwareCloudMedia::create([
+            $created = ZetwareCloudMedia::create([
                 'tmdb_id' => $tmdbId,
                 'title' => $title ?: "TMDB {$tmdbId}",
                 'type' => $type,
@@ -1335,12 +1339,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         }
 
         // Ambil data terbaru untuk frontend
-        $allMedia = \App\Models\ZetwareCloudMedia::orderBy('created_at', 'asc')->get();
+        $allMedia = ZetwareCloudMedia::orderBy('created_at', 'asc')->get();
 
         return response()->json([
             'success' => true,
             'message' => count($addedItems) > 0
-                ? 'Singkronisasi selesai: ' . count($addedItems) . ' media cloud baru berhasil ditambahkan ke database!'
+                ? 'Singkronisasi selesai: '.count($addedItems).' media cloud baru berhasil ditambahkan ke database!'
                 : 'Singkronisasi selesai: Semua direktori TMDB ID cloud sudah ada di database.',
             'added_count' => count($addedItems),
             'existing_count' => $existingCount,

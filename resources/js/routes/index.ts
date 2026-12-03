@@ -461,7 +461,7 @@ cookiesForm.head = (options?: RouteQueryOptions): RouteFormDefinition<'get'> => 
 cookies.form = cookiesForm
 
 /**
-* @see routes/web.php:12
+* @see routes/web.php:15
 * @route '/detail/{id}'
 */
 export const detail = (args: { id: string | number } | [id: string | number ] | string | number, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -475,7 +475,7 @@ detail.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see routes/web.php:12
+* @see routes/web.php:15
 * @route '/detail/{id}'
 */
 detail.url = (args: { id: string | number } | [id: string | number ] | string | number, options?: RouteQueryOptions) => {
@@ -501,7 +501,7 @@ detail.url = (args: { id: string | number } | [id: string | number ] | string | 
 }
 
 /**
-* @see routes/web.php:12
+* @see routes/web.php:15
 * @route '/detail/{id}'
 */
 detail.get = (args: { id: string | number } | [id: string | number ] | string | number, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -510,7 +510,7 @@ detail.get = (args: { id: string | number } | [id: string | number ] | string | 
 })
 
 /**
-* @see routes/web.php:12
+* @see routes/web.php:15
 * @route '/detail/{id}'
 */
 detail.head = (args: { id: string | number } | [id: string | number ] | string | number, options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -519,7 +519,7 @@ detail.head = (args: { id: string | number } | [id: string | number ] | string |
 })
 
 /**
-* @see routes/web.php:12
+* @see routes/web.php:15
 * @route '/detail/{id}'
 */
 const detailForm = (args: { id: string | number } | [id: string | number ] | string | number, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -528,7 +528,7 @@ const detailForm = (args: { id: string | number } | [id: string | number ] | str
 })
 
 /**
-* @see routes/web.php:12
+* @see routes/web.php:15
 * @route '/detail/{id}'
 */
 detailForm.get = (args: { id: string | number } | [id: string | number ] | string | number, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -537,7 +537,7 @@ detailForm.get = (args: { id: string | number } | [id: string | number ] | strin
 })
 
 /**
-* @see routes/web.php:12
+* @see routes/web.php:15
 * @route '/detail/{id}'
 */
 detailForm.head = (args: { id: string | number } | [id: string | number ] | string | number, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -553,7 +553,7 @@ detailForm.head = (args: { id: string | number } | [id: string | number ] | stri
 detail.form = detailForm
 
 /**
-* @see routes/web.php:18
+* @see routes/web.php:21
 * @route '/watch/{id}'
 */
 export const watch = (args: { id: string | number } | [id: string | number ] | string | number, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -567,7 +567,7 @@ watch.definition = {
 } satisfies RouteDefinition<["get","head"]>
 
 /**
-* @see routes/web.php:18
+* @see routes/web.php:21
 * @route '/watch/{id}'
 */
 watch.url = (args: { id: string | number } | [id: string | number ] | string | number, options?: RouteQueryOptions) => {
@@ -593,7 +593,7 @@ watch.url = (args: { id: string | number } | [id: string | number ] | string | n
 }
 
 /**
-* @see routes/web.php:18
+* @see routes/web.php:21
 * @route '/watch/{id}'
 */
 watch.get = (args: { id: string | number } | [id: string | number ] | string | number, options?: RouteQueryOptions): RouteDefinition<'get'> => ({
@@ -602,7 +602,7 @@ watch.get = (args: { id: string | number } | [id: string | number ] | string | n
 })
 
 /**
-* @see routes/web.php:18
+* @see routes/web.php:21
 * @route '/watch/{id}'
 */
 watch.head = (args: { id: string | number } | [id: string | number ] | string | number, options?: RouteQueryOptions): RouteDefinition<'head'> => ({
@@ -611,7 +611,7 @@ watch.head = (args: { id: string | number } | [id: string | number ] | string | 
 })
 
 /**
-* @see routes/web.php:18
+* @see routes/web.php:21
 * @route '/watch/{id}'
 */
 const watchForm = (args: { id: string | number } | [id: string | number ] | string | number, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -620,7 +620,7 @@ const watchForm = (args: { id: string | number } | [id: string | number ] | stri
 })
 
 /**
-* @see routes/web.php:18
+* @see routes/web.php:21
 * @route '/watch/{id}'
 */
 watchForm.get = (args: { id: string | number } | [id: string | number ] | string | number, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({
@@ -629,7 +629,7 @@ watchForm.get = (args: { id: string | number } | [id: string | number ] | string
 })
 
 /**
-* @see routes/web.php:18
+* @see routes/web.php:21
 * @route '/watch/{id}'
 */
 watchForm.head = (args: { id: string | number } | [id: string | number ] | string | number, options?: RouteQueryOptions): RouteFormDefinition<'get'> => ({

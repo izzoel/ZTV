@@ -156,9 +156,9 @@ export default function DetailPage({ id }: DetailPageProps) {
             if (saved && saved !== 'http://localhost:8000/api/stream') {
                 return saved;
             }
-            return 'http://100.81.252.14:8000/extract';
+            return 'http://100.81.252.14:8080/extract';
         } catch {
-            return 'http://100.81.252.14:8000/extract';
+            return 'http://100.81.252.14:8080/extract';
         }
     });
     const [enableDownload, setEnableDownload] = useState<boolean>(true);
@@ -384,7 +384,7 @@ export default function DetailPage({ id }: DetailPageProps) {
     };
 
     const getTargetFullUrl = (baseUrl: string = apiBaseUrl) => {
-        const trimmed = baseUrl.trim() || 'http://100.81.252.14:8000/extract';
+        const trimmed = baseUrl.trim() || 'http://100.81.252.14:8080/extract';
         try {
             const parsed = new URL(trimmed);
             parsed.searchParams.set('tmdb_id', targetTmdbId);
@@ -916,7 +916,7 @@ export default function DetailPage({ id }: DetailPageProps) {
                                     onChange={(e) =>
                                         handleBaseUrlChange(e.target.value)
                                     }
-                                    placeholder="http://100.81.252.14:8000/extract"
+                                    placeholder="http://100.81.252.14:8080/extract"
                                     className="w-full rounded-xl border border-white/15 bg-slate-900 px-3.5 py-2 font-mono text-xs text-white transition focus:border-amber-500 focus:outline-none"
                                 />
                             </div>

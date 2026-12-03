@@ -147,7 +147,7 @@ export default function CloudMediaPage({
         return KNOWN_CLOUD_MEDIA;
     });
 
-    // Live API Cloud Media State (dari API http://100.81.252.14:8000/check-tmdb)
+    // Live API Cloud Media State (dari API http://100.81.252.14:8080/check-tmdb)
     const [liveMediaList, setLiveMediaList] = useState<LiveApiCloudMedia[]>(initialLiveCloudMedia);
     const [isFetchingLive, setIsFetchingLive] = useState(false);
     const [viewTab, setViewTab] = useState<'database' | 'live_api'>('live_api');
@@ -1006,7 +1006,7 @@ export default function CloudMediaPage({
                                     onClick={fetchLiveApiMedia}
                                     disabled={isFetchingLive}
                                     className="inline-flex items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50/70 px-2.5 py-1.5 text-xs font-medium text-purple-700 shadow-2xs transition-colors hover:bg-purple-100 disabled:opacity-50 dark:border-purple-800/40 dark:bg-purple-950/30 dark:text-purple-300 dark:hover:bg-purple-900/40"
-                                    title="Refresh data dari API http://100.81.252.14:8000/check-tmdb sekaligus tambah atau update tabel database"
+                                    title="Refresh data dari API http://100.81.252.14:8080/check-tmdb sekaligus tambah atau update tabel database"
                                 >
                                     <RefreshCw className={`size-3.5 ${isFetchingLive ? 'animate-spin text-purple-600 dark:text-purple-400' : ''}`} />
                                     <span>{isFetchingLive ? 'Menyinkronkan...' : 'Refresh & Simpan ke DB'}</span>
