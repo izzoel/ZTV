@@ -1079,6 +1079,11 @@ $subtitlesVttProxyHandler = function (Request $request) {
             }
         }
 
+        // Ensure valid UTF-8 for native mobile players (e.g. Aloha, AVPlayer)
+        if (function_exists('mb_check_encoding') && ! mb_check_encoding($raw, 'UTF-8')) {
+            $raw = mb_convert_encoding($raw, 'UTF-8', 'Windows-1252,ISO-8859-1,UTF-8');
+        }
+
         // Clean UTF-8 BOM
         $clean = preg_replace('/^\xEF\xBB\xBF/', '', $raw) ?? $raw;
         $clean = str_replace(["\r\n", "\r"], "\n", $clean);

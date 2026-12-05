@@ -273,6 +273,17 @@ export default function VideoPlayerModal({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [item, currentTmdbId, selectedSeason, selectedEpisode]);
 
+    const activeSubtitle =
+        selectedSubtitles !== 'off'
+            ? subtitles.find((s) => s.id === selectedSubtitles) || null
+            : null;
+
+    const activeSubtitleUrl = activeSubtitle
+        ? activeSubtitle.url.startsWith('/') && typeof window !== 'undefined'
+            ? `${window.location.origin}${activeSubtitle.url}`
+            : activeSubtitle.url
+        : '';
+
     // Sync HTML5 video textTracks & fullscreen subtitle overlay when selectedSubtitles, subtitles, or video source changes
     useEffect(() => {
         const video = videoRef.current;
@@ -309,21 +320,15 @@ export default function VideoPlayerModal({
             isSyncing = true;
             try {
                 const tracks = video.textTracks;
-                const targetSub = subtitles.find(
-                    (s) => s.id === selectedSubtitles,
-                );
-
                 let matchedTrack: TextTrack | null = null;
 
                 for (let i = 0; i < tracks.length; i++) {
                     const t = tracks[i];
-                    const sub = subtitles[i];
-
                     const isSelected =
-                        selectedSubtitles !== 'off' &&
-                        ((t.id && t.id === selectedSubtitles) ||
-                            (targetSub && t.label === targetSub.label) ||
-                            (!targetSub && sub && sub.id === selectedSubtitles));
+                        Boolean(activeSubtitle) &&
+                        ((t.id && t.id === activeSubtitle!.id) ||
+                            t.label === activeSubtitle!.label ||
+                            i === 0);
 
                     const targetMode = isSelected ? 'showing' : 'disabled';
                     if (t.mode !== targetMode) {
@@ -1533,17 +1538,17 @@ export default function VideoPlayerModal({
                                 }}
                                 onEnded={() => setIsPlaying(false)}
                             >
-                                {subtitles.map((sub) => (
+                                {activeSubtitle && (
                                     <track
-                                        key={sub.id}
-                                        id={sub.id}
+                                        key={activeSubtitle.id}
+                                        id={activeSubtitle.id}
                                         kind="subtitles"
-                                        src={sub.url}
-                                        srcLang={sub.lang}
-                                        label={sub.label}
-                                        default={selectedSubtitles === sub.id}
+                                        src={activeSubtitleUrl}
+                                        srcLang={activeSubtitle.lang}
+                                        label={activeSubtitle.label}
+                                        default
                                     />
-                                ))}
+                                )}
                             </video>
 
                             {/* Custom Fullscreen Subtitle Overlay (for DOM container fullscreen on mobile/desktop) */}
