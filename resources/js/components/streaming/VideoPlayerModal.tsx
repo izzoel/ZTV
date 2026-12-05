@@ -89,6 +89,9 @@ export default function VideoPlayerModal({
     const [showResolutionMenu, setShowResolutionMenu] =
         useState<boolean>(false);
     const [videoError, setVideoError] = useState<boolean>(false);
+    const [activeCueText, setActiveCueText] = useState<string>('');
+    const [isContainerFullscreen, setIsContainerFullscreen] =
+        useState<boolean>(false);
 
     // Streambert Engine State
     const [selectedSource, setSelectedSource] = useState<string>('vidsrc');
@@ -270,12 +273,37 @@ export default function VideoPlayerModal({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [item, currentTmdbId, selectedSeason, selectedEpisode]);
 
-    // Sync HTML5 video textTracks when selectedSubtitles, subtitles, or video source changes
+    // Sync HTML5 video textTracks & fullscreen subtitle overlay when selectedSubtitles, subtitles, or video source changes
     useEffect(() => {
         const video = videoRef.current;
-        if (!video || !video.textTracks || useStreambertEmbed) return;
+        if (!video || !video.textTracks || useStreambertEmbed) {
+            setActiveCueText('');
+            return;
+        }
 
         let isSyncing = false;
+        let activeTrackRef: TextTrack | null = null;
+
+        const updateActiveCue = () => {
+            if (!activeTrackRef || activeTrackRef.mode !== 'showing') {
+                setActiveCueText('');
+                return;
+            }
+            const cues = activeTrackRef.activeCues;
+            if (!cues || cues.length === 0) {
+                setActiveCueText('');
+                return;
+            }
+            const lines: string[] = [];
+            for (let i = 0; i < cues.length; i++) {
+                const cue = cues[i] as VTTCue;
+                if (cue && typeof cue.text === 'string' && cue.text.trim()) {
+                    lines.push(cue.text.replace(/<[^>]+>/g, '').trim());
+                }
+            }
+            setActiveCueText(lines.join('\n'));
+        };
+
         const syncTracks = () => {
             if (isSyncing) return;
             isSyncing = true;
@@ -284,6 +312,8 @@ export default function VideoPlayerModal({
                 const targetSub = subtitles.find(
                     (s) => s.id === selectedSubtitles,
                 );
+
+                let matchedTrack: TextTrack | null = null;
 
                 for (let i = 0; i < tracks.length; i++) {
                     const t = tracks[i];
@@ -299,10 +329,36 @@ export default function VideoPlayerModal({
                     if (t.mode !== targetMode) {
                         t.mode = targetMode;
                     }
+                    if (isSelected && !matchedTrack) {
+                        matchedTrack = t;
+                    }
                 }
+
+                if (activeTrackRef && activeTrackRef !== matchedTrack) {
+                    activeTrackRef.removeEventListener('cuechange', updateActiveCue);
+                }
+                activeTrackRef = matchedTrack;
+                if (activeTrackRef) {
+                    activeTrackRef.removeEventListener('cuechange', updateActiveCue);
+                    activeTrackRef.addEventListener('cuechange', updateActiveCue);
+                }
+                updateActiveCue();
             } finally {
                 isSyncing = false;
             }
+        };
+
+        const handleFullscreenSync = () => {
+            const fsEl =
+                document.fullscreenElement ||
+                (document as Document & { webkitFullscreenElement?: Element })
+                    .webkitFullscreenElement;
+            setIsContainerFullscreen(
+                Boolean(fsEl && fsEl === frameContainerRef.current),
+            );
+            syncTracks();
+            setTimeout(syncTracks, 100);
+            setTimeout(syncTracks, 350);
         };
 
         syncTracks();
@@ -312,12 +368,40 @@ export default function VideoPlayerModal({
         const trackList = video.textTracks;
         trackList.addEventListener('addtrack', syncTracks);
         video.addEventListener('loadedmetadata', syncTracks);
+        video.addEventListener('webkitbeginfullscreen', handleFullscreenSync);
+        video.addEventListener('webkitendfullscreen', handleFullscreenSync);
+        video.addEventListener(
+            'webkitpresentationmodechanged',
+            handleFullscreenSync,
+        );
+        document.addEventListener('fullscreenchange', handleFullscreenSync);
+        document.addEventListener('webkitfullscreenchange', handleFullscreenSync);
 
         return () => {
             clearTimeout(timer1);
             clearTimeout(timer2);
+            if (activeTrackRef) {
+                activeTrackRef.removeEventListener('cuechange', updateActiveCue);
+            }
             trackList.removeEventListener('addtrack', syncTracks);
             video.removeEventListener('loadedmetadata', syncTracks);
+            video.removeEventListener(
+                'webkitbeginfullscreen',
+                handleFullscreenSync,
+            );
+            video.removeEventListener(
+                'webkitendfullscreen',
+                handleFullscreenSync,
+            );
+            video.removeEventListener(
+                'webkitpresentationmodechanged',
+                handleFullscreenSync,
+            );
+            document.removeEventListener('fullscreenchange', handleFullscreenSync);
+            document.removeEventListener(
+                'webkitfullscreenchange',
+                handleFullscreenSync,
+            );
         };
     }, [selectedSubtitles, subtitles, zetwareDirectUrl, useStreambertEmbed]);
 
@@ -466,12 +550,27 @@ export default function VideoPlayerModal({
     };
 
     const toggleFullscreen = () => {
-        if (frameContainerRef.current) {
-            if (document.fullscreenElement) {
-                document.exitFullscreen();
-            } else {
-                frameContainerRef.current.requestFullscreen().catch(() => {});
-            }
+        const container = frameContainerRef.current;
+        const videoEl = videoRef.current as
+            | (HTMLVideoElement & { webkitEnterFullscreen?: () => void })
+            | null;
+
+        if (document.fullscreenElement) {
+            document.exitFullscreen().catch(() => {});
+            return;
+        }
+
+        if (container && typeof container.requestFullscreen === 'function') {
+            container.requestFullscreen().catch(() => {
+                if (videoEl && typeof videoEl.webkitEnterFullscreen === 'function') {
+                    videoEl.webkitEnterFullscreen();
+                }
+            });
+        } else if (
+            videoEl &&
+            typeof videoEl.webkitEnterFullscreen === 'function'
+        ) {
+            videoEl.webkitEnterFullscreen();
         }
     };
 
@@ -1400,7 +1499,7 @@ export default function VideoPlayerModal({
                                 preload="auto"
                                 playsInline
                                 controls
-                                className="h-full w-full object-contain"
+                                className={`h-full w-full object-contain ${isContainerFullscreen ? 'hide-native-cues' : ''}`}
                                 onTimeUpdate={handleTimeUpdate}
                                 onError={() => setVideoError(true)}
                                 onLoadedMetadata={(e) => {
@@ -1446,6 +1545,17 @@ export default function VideoPlayerModal({
                                     />
                                 ))}
                             </video>
+
+                            {/* Custom Fullscreen Subtitle Overlay (for DOM container fullscreen on mobile/desktop) */}
+                            {isContainerFullscreen &&
+                                selectedSubtitles !== 'off' &&
+                                activeCueText && (
+                                    <div className="pointer-events-none absolute inset-x-4 bottom-16 z-30 flex justify-center text-center sm:bottom-20">
+                                        <span className="max-w-3xl rounded-lg bg-black/80 px-3 py-1.5 text-sm leading-snug font-semibold whitespace-pre-line text-white shadow-lg sm:text-lg">
+                                            {activeCueText}
+                                        </span>
+                                    </div>
+                                )}
                         </div>
                     )}
                 </div>

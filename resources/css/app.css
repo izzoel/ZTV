@@ -141,3 +141,20 @@
         @apply bg-background text-foreground;
     }
 }
+
+/* Native HTML5 video subtitle cue styling (including mobile fullscreen) */
+video::cue {
+    color: #ffffff;
+    background-color: rgba(0, 0, 0, 0.78);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+    font-size: clamp(0.9rem, 2.6vw, 1.35rem);
+    line-height: 1.4;
+    padding: 0.15em 0.45em;
+    border-radius: 0.25em;
+}
+
+video.hide-native-cues::cue {
+    color: transparent;
+    background-color: transparent;
+    text-shadow: none;
+}
